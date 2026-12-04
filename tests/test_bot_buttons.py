@@ -6,7 +6,7 @@ from sqlalchemy import select
 
 from bot import texts
 from bot.config import config
-from bot.models import Game, GameParticipant
+from bot.models import Game, GameParticipant, User
 from bot.services import games as svc
 from tests.test_bot_flow import ADMIN, Harness, _move_game, buttons, h  # noqa: F401 — фикстура h
 from tests.test_miniapp import team  # noqa: F401
@@ -196,3 +196,43 @@ async def test_two_polls_dont_blend(h: Harness):
     await h.click(2, f"rsvp:{g}:no")  # ответил на всё — больше не напоминает
     await h.click(2, f"rsvp:{t}:no")  # смена ответа — тоже
     assert not any("Есть ещё опрос" in (m.text or "") for m in fake.sent(2))
+
+
+async def test_after_duty_buttons(h: Harness):
+    from bot.models import Assignment, AssignmentStatus, Duty
+    from bot.scheduler import tick
+
+    await h.register(ADMIN, "Даниял", car=True)
+    await h.register(2, "Рустам", car=True)
+    await h.register(3, "Нурик", car=True)
+    gid = await _game_with(h, ADMIN, 2, 3)
+    await _move_game(h, gid, timedelta(hours=4))
+    async with h.sm() as s:
+        await tick(h.bot, s)
+        (await s.get(Game, gid)).starts_at = config.now() - timedelta(minutes=61)
+        await s.commit()
+    async with h.sm() as s:
+        await tick(h.bot, s)
+        await s.commit()
+
+    async def balls():
+        async with h.sm() as s:
+            return await s.scalar(select(Assignment).join(Duty).where(
+                Assignment.game_id == gid, Duty.code == "balls", Assignment.status == AssignmentStatus.ACTIVE))
+
+    a = await balls()
+    async with h.sm() as s:
+        holder = await s.get(User, a.user_id)
+        holder_tg = holder.telegram_id
+    other = next(t for t in (ADMIN, 2, 3) if t != holder_tg)
+    h.fake.reset()
+    await h.click(other, f"ac:{a.id}:n")  # чужая — нельзя
+    assert (await balls()).id == a.id
+    await h.click(holder_tg, f"ac:{a.id}:n")
+    b = await balls()
+    assert b.user_id != a.user_id
+    async with h.sm() as s:
+        new_tg = (await s.get(User, b.user_id)).telegram_id
+    await h.click(new_tg, f"ac:{b.id}:y")
+    async with h.sm() as s:
+        assert (await s.get(Assignment, b.id)).confirmed is True

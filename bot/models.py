@@ -250,6 +250,9 @@ class Assignment(Base):
     duty_id: Mapped[int] = mapped_column(ForeignKey("duties.id", ondelete="CASCADE"))
     status: Mapped[str] = mapped_column(String(16), default=AssignmentStatus.ACTIVE)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    # «После тренировки»: бот спросил «Забираешь?» (местное время) и ответ (True — забрал, None — ждём).
+    confirm_asked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    confirmed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
 
     user: Mapped[User] = relationship(lazy="joined")
     duty: Mapped[Duty] = relationship(lazy="joined")

@@ -108,6 +108,7 @@ async def game_view(session: AsyncSession, game: Game, me: User, is_admin: bool,
             "duty_id": a.duty.id, "emoji": a.duty.emoji, "name": a.duty.name, "action": a.duty.action,
             "requires_car": a.duty.requires_car, "user": _user_brief(a.user),
             "assignment_id": a.id, "mine": a.user_id == me.id,
+            "confirm": "yes" if a.confirmed else "wait" if a.confirm_asked_at else None,
             "failed_by": _user_brief(failed[a.duty_id]) if a.duty_id in failed else None,
         }
         for a in assignments

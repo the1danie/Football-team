@@ -1,0 +1,33 @@
+"""Кнопки «✅ Да, забираю» / «🙅 Не могу» под обязанностью после тренировки."""
+
+from aiogram import Bot, F, Router
+from aiogram.types import CallbackQuery
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from bot import after_confirm, texts
+from bot.models import Assignment, AssignmentStatus
+from bot.services import games as svc
+
+router = Router()
+
+
+@router.callback_query(F.data.regexp(r"^ac:\d+:[yn]$"))
+async def on_confirm(cb: CallbackQuery, session: AsyncSession, bot: Bot):
+    _, aid, answer = cb.data.split(":")
+    a = await session.get(Assignment, int(aid))
+    me = await svc.get_user_by_tg(session, cb.from_user.id)
+    if a is None or me is None or a.user_id != me.id:
+        await cb.answer("Это не твоя обязанность.", show_alert=True)
+        return
+    if a.status != AssignmentStatus.ACTIVE:
+        await cb.answer()
+        await cb.message.edit_text("Эта обязанность уже у другого игрока.")
+        return
+    if answer == "y":
+        await after_confirm.confirm(session, a)
+        await cb.answer("Спасибо!")
+        await cb.message.edit_text(f"✅ {a.duty.emoji} {texts.h(a.duty.name)} — забираешь. Спасибо! Не забудь привезти на следующую 🙏")
+        return
+    text = await after_confirm.decline(bot, session, a)
+    await cb.answer()
+    await cb.message.edit_text(text)

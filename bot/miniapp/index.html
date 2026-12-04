@@ -872,7 +872,8 @@ function gameCard(g) {
     add(card, h("div", {}, g.duties.map((x) => h("div", { class: "duty" + (x.mine ? " mine" : "") },
       h("div", { class: "ico" }, x.emoji),
       h("div", { class: "grow" }, h("div", { class: "small muted" }, x.name),
-        h("div", { class: "who" }, x.user ? (x.mine ? "Ты" : x.user.name) + (x.failed_by ? " — выручил" : "") : x.failed_by ? "—" : "⚠️ не назначено"),
+        h("div", { class: "who" }, x.user ? (x.mine ? "Ты" : x.user.name) + (x.failed_by ? " — выручил" : "")
+          + (x.confirm === "yes" ? " ✅" : x.confirm === "wait" ? " ⏳" : "") : x.failed_by ? "—" : "⚠️ не назначено"),
         x.failed_by ? h("div", { class: "small", style: "color:var(--danger)" }, `❌ ${x.failed_by.name} не выполнил`) : null),
       x.mine && !g.past && !x.failed_by ? h("button", { class: "btn small secondary", onclick: () => openSheet({ type: "swap", game: g, duty: x }) }, "🔄 Поменяться") : null,
       canFail && x.failed_by ? h("button", { class: "btn small secondary", title: "Отменить отметку", onclick: async () => {

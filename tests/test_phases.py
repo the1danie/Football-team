@@ -309,3 +309,100 @@ async def test_recalc_goes_down_the_list_not_back(session):  # noqa: F811
     assignments = await svc.active_assignments(session, game2.id)
     got.append(holder())
     assert len(set(got)) == 3, got  # А → Б → В, а не А → Б → А
+
+
+async def _after_game(sm, names=("Даниял", "Арман", "Тимур", "Руслан")):
+    """Тренировка прошла час назад, обязанности «после» распределятся следующим тиком. Машины у всех (мячи — на машине)."""
+    async with sm() as s:
+        users = [await make_user(s, n, has_car=True) for n in names]
+        game = await svc.create_game(s, "training", config.now() + timedelta(days=1), "Жас Оркен", None)
+        for u in users:
+            await svc.set_rsvp(s, game, u, "yes")
+        game.created_at -= timedelta(days=2)
+        game.starts_at = config.now() + timedelta(hours=4)  # сбор закрыт — вода распределится
+        await s.commit()
+        gid, tg = game.id, {u.id: u.telegram_id for u in users}
+    async with sm() as s:
+        await tick(webhook.make_bot(), s)
+        (await s.get(Game, gid)).starts_at = config.now() - timedelta(minutes=61)
+        await s.commit()
+    return gid, tg
+
+
+async def _balls(s, gid):
+    from bot.models import Assignment, AssignmentStatus
+
+    return await s.scalar(select(Assignment).join(Duty).where(
+        Assignment.game_id == gid, Duty.code == "balls", Assignment.status == AssignmentStatus.ACTIVE))
+
+
+async def test_after_duty_confirm_decline_and_timeout(fake, monkeypatch):  # noqa: F811
+    from bot import after_confirm
+
+    monkeypatch.setattr(config, "admin_ids", [1])
+    sm, _ = await webhook._ensure_ready()
+    gid, tg = await _after_game(sm)
+    fake.reset()
+    async with sm() as s:
+        await tick(webhook.make_bot(), s)
+        await s.commit()
+        a = await _balls(s, gid)
+        first, first_tg = a.user_id, tg[a.user_id]
+        assert a.confirm_asked_at is not None and a.confirmed is None
+    ask = [m for m in fake.sent(first_tg) if "Забираешь?" in (m.text or "")]
+    assert ask and f"ac:{a.id}:y" in [b.callback_data for row in ask[0].reply_markup.inline_keyboard for b in row]
+
+    # «Не могу» → следующему, его тоже спрашивают, админам строка
+    fake.reset()
+    async with sm() as s:
+        text = await after_confirm.decline(webhook.make_bot(), s, await _balls(s, gid))
+        await s.commit()
+        b = await _balls(s, gid)
+        second = b.user_id
+        assert second != first and b.confirm_asked_at is not None
+    assert "забирает" in text
+    assert any("Забираешь?" in (m.text or "") and "передаю тебе" in m.text for m in fake.sent(tg[second]))
+    assert any("🔁" in (m.text or "") and "не может" in m.text for m in fake.sent(1))
+
+    # молчит 10+ минут → следующему (не тому, кто уже отказался)
+    async with sm() as s:
+        (await _balls(s, gid)).confirm_asked_at = config.now() - timedelta(minutes=config.after_confirm_minutes + 1)
+        await s.commit()
+    fake.reset()
+    async with sm() as s:
+        await tick(webhook.make_bot(), s)
+        await s.commit()
+        c = await _balls(s, gid)
+        assert c.user_id not in (first, second)
+    assert any("не ответил" in (m.text or "") for m in fake.sent(tg[second]))
+
+    # «Да» — больше не трогаем
+    async with sm() as s:
+        await after_confirm.confirm(s, await _balls(s, gid))
+        (await _balls(s, gid)).confirm_asked_at = config.now() - timedelta(hours=1)
+        await s.commit()
+        third = (await _balls(s, gid)).user_id
+    async with sm() as s:
+        await tick(webhook.make_bot(), s)
+        await s.commit()
+        assert (await _balls(s, gid)).user_id == third
+
+
+async def test_after_duty_nobody_left(fake, monkeypatch):  # noqa: F811
+    from bot import after_confirm
+
+    monkeypatch.setattr(config, "admin_ids", [1])
+    sm, _ = await webhook._ensure_ready()
+    gid, _ = await _after_game(sm, names=("Даниял", "Арман"))
+    async with sm() as s:
+        await tick(webhook.make_bot(), s)
+        await s.commit()
+    fake.reset()
+    for _ in range(2):  # оба отказались
+        async with sm() as s:
+            a = await _balls(s, gid)
+            if a is None:
+                break
+            await after_confirm.decline(webhook.make_bot(), s, a)
+            await s.commit()
+    assert any("передать некому" in (m.text or "") for m in fake.sent(1))

@@ -77,12 +77,10 @@ async def distribute_after_and_announce(
         return None
     result = await svc.distribute_game(session, game, phase=DutyPhase.AFTER, reshuffle=reshuffle)
     await notifier.refresh_game(bot, session, game)
-    for a in result.assignments:
-        await notifier.send_dm(
-            bot, a.user,
-            f"🏁 После тренировки ({texts.game_header(game)}) — на тебе:\n{a.duty.emoji} {texts.h(a.duty.action)}",
-            keyboards.with_app_button(None, game.id),
-        )
+    from bot import after_confirm  # noqa: PLC0415
+
+    for a in result.assignments:  # «Забираешь?» — не ответил за 10 мин / «Не могу» → следующему
+        await after_confirm.ask(bot, session, game, a)
     lines = [f"🏁 <b>После тренировки — {texts.game_header(game)}</b>", ""]
     lines += texts.duties_block(result.assignments, result.unassigned, with_mentions=bool(game.chat_id))
     if game.chat_id:
