@@ -30,7 +30,8 @@ async def ask(bot: Bot, session: AsyncSession, game: Game, a: Assignment, note: 
     minutes = int(config.after_confirm_minutes)
     text = (f"🏁 <b>После тренировки ({texts.game_header(game)}) — на тебе:</b>\n{note}"
             f"{a.duty.emoji} {texts.h(a.duty.action)}\n\n"
-            f"<b>Забираешь?</b> Ответь за {minutes} мин — иначе бот передаст следующему.")
+            f"<b>Забираешь?</b> Ответь до {(config.now() + timedelta(minutes=minutes)):%H:%M} — "
+            f"иначе бот передаст следующему.")
     if a.user.is_manual:
         return
     if await notifier.send_dm(bot, a.user, text, keyboards.with_app_button(markup(a), game.id)):

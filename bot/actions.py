@@ -79,7 +79,7 @@ async def distribute_after_and_announce(
     await notifier.refresh_game(bot, session, game)
     from bot import after_confirm  # noqa: PLC0415
 
-    for a in result.assignments:  # «Забираешь?» — не ответил за 10 мин / «Не могу» → следующему
+    for a in result.assignments:  # «Забираешь?» — не ответил за час / «Не могу» → следующему
         await after_confirm.ask(bot, session, game, a)
     lines = [f"🏁 <b>После тренировки — {texts.game_header(game)}</b>", ""]
     lines += texts.duties_block(result.assignments, result.unassigned, with_mentions=bool(game.chat_id))
