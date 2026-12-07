@@ -313,3 +313,33 @@ async def test_old_unannounced_minuses_cancelled_once(team):  # noqa: F811
     assert await _open_points(aid) == 1  # остался только минус за молчание
     async with webhook._sessionmaker() as s:
         assert await s.get(Setting, NO_UNANNOUNCED_MINUS_KEY) is not None
+
+
+async def test_gave_away_minuses_and_counter_reset_once(team):  # noqa: F811
+    """«Отдал обязанность другому» — минусы у всех сняты, счётчик передач с нуля (один раз)."""
+    from datetime import datetime, timedelta
+
+    from bot import discipline
+    from bot.db import TRANSFERS_RESET_KEY, init_db
+    from bot.models import DutyTransfer, Penalty, PenaltyReason, PenaltyStatus, Setting
+
+    aid = await _member(tg_user(5, "Тимур"))
+    async with webhook._sessionmaker() as s:
+        s.add(Penalty(user_id=aid, points=1, reason=PenaltyReason.GAVE_AWAY))
+        s.add(Penalty(user_id=aid, points=2, reason=PenaltyReason.GAVE_AWAY, status=PenaltyStatus.REDEEMED))
+        s.add(Penalty(user_id=aid, points=1, reason=PenaltyReason.NO_RESPONSE))
+        for _ in range(3):
+            s.add(DutyTransfer(user_id=aid, kind="dropped", created_at=datetime.utcnow() - timedelta(days=1)))
+        await s.delete(await s.get(Setting, TRANSFERS_RESET_KEY))
+        await s.commit()
+        assert await discipline.transfers_in_window(s, aid) == 3
+    await init_db(webhook._engine)
+    assert await _open_points(aid) == 1  # остался только минус за молчание
+    async with webhook._sessionmaker() as s:
+        assert await discipline.transfers_in_window(s, aid) == 0
+        left = (await s.scalars(select(Penalty).where(Penalty.reason == PenaltyReason.GAVE_AWAY))).all()
+        assert all(p.status == PenaltyStatus.CANCELLED for p in left)
+        stamp = (await s.get(Setting, TRANSFERS_RESET_KEY)).value
+    await init_db(webhook._engine)  # второй раз — ничего не меняется
+    async with webhook._sessionmaker() as s:
+        assert (await s.get(Setting, TRANSFERS_RESET_KEY)).value == stamp

@@ -161,6 +161,12 @@ async def unannounced_undone(session: AsyncSession, game: Game, user: User) -> N
 
 async def transfers_in_window(session: AsyncSession, user_id: int, now: datetime | None = None) -> int:
     since = (now or datetime.utcnow()) - TRANSFER_WINDOW
+    from bot.db import TRANSFERS_RESET_KEY  # noqa: PLC0415
+    from bot.models import Setting  # noqa: PLC0415
+
+    reset = await session.get(Setting, TRANSFERS_RESET_KEY)
+    if reset is not None and reset.value != "1":  # передачи до обнуления не считаются
+        since = max(since, datetime.fromisoformat(reset.value))
     return int(await session.scalar(
         select(func.count()).select_from(DutyTransfer)
         .where(DutyTransfer.user_id == user_id, DutyTransfer.created_at >= since)
