@@ -413,12 +413,16 @@ async def test_after_duty_nobody_left(fake, monkeypatch):  # noqa: F811
     async with sm() as s:
         await tick(webhook.make_bot(), s)
         await s.commit()
-    fake.reset()
-    async with sm() as s:
-        await after_confirm.decline(webhook.make_bot(), s, await _balls(s, gid))
-        await s.commit()
-    async with sm() as s:
-        game = await s.get(Game, gid)
-        duty = (await s.scalars(select(Duty).where(Duty.code == "balls"))).one()
-        text = await after_confirm.assign(webhook.make_bot(), s, game, duty, after_confirm.AUTO)
+    text = ""
+    for _ in range(3):  # отказываются все по очереди (кому достанется — случайно)
+        async with sm() as s:
+            await after_confirm.decline(webhook.make_bot(), s, await _balls(s, gid))
+            await s.commit()
+        async with sm() as s:
+            game = await s.get(Game, gid)
+            duty = (await s.scalars(select(Duty).where(Duty.code == "balls"))).one()
+            text = await after_confirm.assign(webhook.make_bot(), s, game, duty, after_confirm.AUTO)
+            await s.commit()
+        if "некому" in text:
+            break
     assert "некому" in text
