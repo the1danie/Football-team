@@ -61,10 +61,10 @@ async def send_raw(bot: Bot, chat_id: int, text: str, reply_markup=None) -> bool
         return False
 
 
-async def notify_admins(bot: Bot, text: str) -> None:
+async def notify_admins(bot: Bot, text: str, reply_markup: InlineKeyboardMarkup | None = None) -> None:
     for admin_id in config.all_admin_ids:
         try:
-            await bot.send_message(admin_id, text)
+            await bot.send_message(admin_id, text, reply_markup=reply_markup)
         except (TelegramForbiddenError, TelegramBadRequest) as e:
             log.info("Admin DM to %s failed: %s", admin_id, e)
 

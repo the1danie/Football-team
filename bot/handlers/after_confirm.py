@@ -1,11 +1,12 @@
-"""Кнопки «✅ Да, забираю» / «🙅 Не могу» под обязанностью после тренировки."""
+"""Кнопки «✅ Да, забираю» / «🙅 Не могу» под обязанностью после тренировки и «Кому отдать?» у админов."""
 
 from aiogram import Bot, F, Router
 from aiogram.types import CallbackQuery
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot import after_confirm, texts
-from bot.models import Assignment, AssignmentStatus
+from bot.config import config
+from bot.models import Assignment, AssignmentStatus, Duty, Game
 from bot.services import games as svc
 
 router = Router()
@@ -29,5 +30,20 @@ async def on_confirm(cb: CallbackQuery, session: AsyncSession, bot: Bot):
         await cb.message.edit_text(f"✅ {a.duty.emoji} {texts.h(a.duty.name)} — забираешь. Спасибо! Не забудь привезти на следующую 🙏")
         return
     text = await after_confirm.decline(bot, session, a)
+    await cb.answer()
+    await cb.message.edit_text(text)
+
+
+@router.callback_query(F.data.regexp(r"^ap:\d+:\d+:-?\d+$"))
+async def on_pick(cb: CallbackQuery, session: AsyncSession, bot: Bot):
+    if not config.is_admin(cb.from_user.id):
+        await cb.answer("Только для админов.", show_alert=True)
+        return
+    _, gid, did, uid = cb.data.split(":")
+    game, duty = await session.get(Game, int(gid)), await session.get(Duty, int(did))
+    if game is None or duty is None:
+        await cb.answer("Игра не найдена.", show_alert=True)
+        return
+    text = await after_confirm.assign(bot, session, game, duty, int(uid))
     await cb.answer()
     await cb.message.edit_text(text)

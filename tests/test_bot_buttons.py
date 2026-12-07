@@ -229,8 +229,14 @@ async def test_after_duty_buttons(h: Harness):
     await h.click(other, f"ac:{a.id}:n")  # чужая — нельзя
     assert (await balls()).id == a.id
     await h.click(holder_tg, f"ac:{a.id}:n")
+    assert await balls() is None  # бот сам не передаёт — ждёт админа
+    async with h.sm() as s:
+        to = next(u for u in (await s.scalars(select(User))).all() if u.id != a.user_id and u.telegram_id != ADMIN)
+    await h.click(2 if holder_tg != 2 else 3, f"ap:{gid}:{a.duty_id}:{to.id}")  # не админ — нельзя
+    assert await balls() is None
+    await h.click(ADMIN, f"ap:{gid}:{a.duty_id}:{to.id}")
     b = await balls()
-    assert b.user_id != a.user_id
+    assert b.user_id == to.id
     async with h.sm() as s:
         new_tg = (await s.get(User, b.user_id)).telegram_id
     await h.click(new_tg, f"ac:{b.id}:y")
