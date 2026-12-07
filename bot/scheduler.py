@@ -84,12 +84,6 @@ async def _process_game(bot: Bot, session: AsyncSession, game: Game, now) -> Non
     ):
         await operations.ask_attendance(bot, session, game)
 
-    # «Забираешь мячи?» — кто не ответил вовремя, обязанность уходит следующему.
-    if game.status == GameStatus.DISTRIBUTED and game.after_duties_done:
-        from bot import after_confirm  # noqa: PLC0415
-
-        await after_confirm.expire(bot, session, game, now)
-
     # После тренировки: мячи, манишки — среди тех, кто был.
     if (
         game.status == GameStatus.DISTRIBUTED

@@ -14,7 +14,7 @@ from bot import actions, audit, keyboards, notifier, texts, whatsapp
 from bot.config import config
 from bot.deadlines import distribute_at, penalties_enabled, rsvp_deadline
 from bot.models import (
-    Assignment, AssignmentStatus, Duty, Game, GameStatus, Penalty, PenaltyReason, PenaltyStatus, Rsvp, SwapStatus, User,
+    Assignment, AssignmentStatus, Duty, DutyPhase, Game, GameStatus, Penalty, PenaltyReason, PenaltyStatus, Rsvp, SwapStatus, User,
     UserStatus,
 )
 from bot.services import games as svc
@@ -600,7 +600,7 @@ async def redo_duty(bot: Bot, session: AsyncSession, game: Game, duty: Duty) -> 
         session, f"🔁 Пересчитал {duty.title}: {old_user.name if old_user else '—'} → {user.name if user else 'никто'}", game
     )
     await notifier.refresh_game(bot, session, game)
-    await _duty_moved_dms(bot, game, duty, old_user, user)
+    await _duty_moved_dms(bot, game, duty, old_user, user, session)
     wa = await notifier.duties_changed(bot, session, game, [(duty, old_user, user)], draft_to_admins=False)
     if user is None:
         return f"{duty.title}: некому назначить" + (" (нужна машина)" if duty.requires_car else ""), wa
@@ -609,8 +609,10 @@ async def redo_duty(bot: Bot, session: AsyncSession, game: Game, duty: Duty) -> 
     return f"{duty.title} → {user.name}", wa
 
 
-async def _duty_moved_dms(bot: Bot, game: Game, duty: Duty, old_user: User | None, user: User | None) -> None:
-    """Обоим понятно, кто теперь отвечает, — чтобы не путались со старым сообщением."""
+async def _duty_moved_dms(bot: Bot, game: Game, duty: Duty, old_user: User | None, user: User | None,
+                          session: AsyncSession | None = None) -> None:
+    """Обоим понятно, кто теперь отвечает, — чтобы не путались со старым сообщением.
+    Мячи/манишки после тренировки — новому сразу «Забираешь?» с кнопками."""
     if old_user is not None and (user is None or old_user.id != user.id):
         await notifier.send_dm(
             bot, old_user,
@@ -618,6 +620,14 @@ async def _duty_moved_dms(bot: Bot, game: Game, duty: Duty, old_user: User | Non
             + (f"теперь отвечает {texts.h(user.name)}." if user else "пока никто не назначен."),
         )
     if user is not None and (old_user is None or old_user.id != user.id):
+        if session is not None and duty.phase == DutyPhase.AFTER and game.after_duties_done:
+            from bot import after_confirm  # noqa: PLC0415
+
+            a = next((x for x in await svc.active_assignments(session, game.id) if x.duty_id == duty.id), None)
+            if a is not None:
+                await after_confirm.ask(bot, session, game, a, note=(
+                    f"🔁 Вместо {texts.h(old_user.name)}.\n" if old_user else ""))
+                return
         await notifier.send_dm(
             bot, user,
             f"🔁 Теперь ты отвечаешь за {duty.emoji} {texts.h(duty.name)}"
@@ -649,7 +659,7 @@ async def assign_duty(bot: Bot, session: AsyncSession, game: Game, duty: Duty, u
         session, f"🔧 Назначение {duty.title}: {old_user.name if old_user else '—'} → {user.name if user else 'никто'}", game
     )
     await notifier.refresh_game(bot, session, game)
-    await _duty_moved_dms(bot, game, duty, old_user, user)
+    await _duty_moved_dms(bot, game, duty, old_user, user, session)
     return await notifier.duties_changed(bot, session, game, [(duty, old_user, user)], draft_to_admins=False)
 
 

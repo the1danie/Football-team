@@ -92,7 +92,6 @@ class Config:
     kit_color: str = field(default_factory=lambda: os.getenv("KIT_COLOR", "#1f8a4c"))
     after_duties_minutes: float = field(default_factory=lambda: _float("AFTER_DUTIES_MINUTES", 60))
     # «Забираешь мячи?» — сколько минут ждать ответа, потом обязанность уходит следующему.
-    after_confirm_minutes: float = field(default_factory=lambda: _float("AFTER_CONFIRM_MINUTES", 60))
     # Через сколько часов после начала игра считается завершённой.
     finish_after_hours: float = field(default_factory=lambda: _float("FINISH_AFTER_HOURS", 3))
 

@@ -381,19 +381,29 @@ async def test_after_duty_confirm_decline_and_timeout(fake, monkeypatch):  # noq
     assert "✅" in res
     assert any("Забираешь?" in (m.text or "") and "Админ передал" in m.text for m in fake.sent(tg[pid]))
 
-    # молчит → админам одно напоминание, обязанность остаётся у него
+    # молчит сколько угодно — бот ничего не меняет и не пишет админам (только «Не могу»)
     async with sm() as s:
-        (await _balls(s, gid)).confirm_asked_at = config.now() - timedelta(minutes=config.after_confirm_minutes + 1)
+        (await _balls(s, gid)).confirm_asked_at = config.now() - timedelta(hours=5)
         await s.commit()
     fake.reset()
-    for _ in range(2):
-        async with sm() as s:
-            await tick(webhook.make_bot(), s)
-            await s.commit()
     async with sm() as s:
+        await tick(webhook.make_bot(), s)
+        await s.commit()
         assert (await _balls(s, gid)).user_id == pid
-    reminders = [m for m in fake.sent(1) if "не ответил" in (m.text or "")]
-    assert len(reminders) == 1 and any(c.endswith(":-1") for c in buttons(reminders[0]))
+    assert not [m for m in fake.sent(1) if "Забираешь" in (m.text or "") or "Кому отдать" in (m.text or "")]
+
+    # админ сам меняет в приложении → новому тоже «Забираешь?»
+    from bot import operations
+    async with sm() as s:
+        game = await s.get(Game, gid)
+        duty = (await s.scalars(select(Duty).where(Duty.code == "balls"))).one()
+        await operations.assign_duty(webhook.make_bot(), s, game, duty, await s.get(svc.User, first))
+        await s.commit()
+    assert any("Забираешь?" in (m.text or "") for m in fake.sent(first_tg))
+    async with sm() as s:
+        game = await s.get(Game, gid)
+        await svc.set_assignment(s, game, (await s.scalars(select(Duty).where(Duty.code == "balls"))).one(), None)
+        await s.commit()
 
     # «Пусть бот выберет»
     async with sm() as s:
@@ -401,7 +411,7 @@ async def test_after_duty_confirm_decline_and_timeout(fake, monkeypatch):  # noq
         duty = (await s.scalars(select(Duty).where(Duty.code == "balls"))).one()
         await after_confirm.assign(webhook.make_bot(), s, game, duty, after_confirm.AUTO)
         await s.commit()
-        assert (await _balls(s, gid)).user_id not in (first, pid)
+        assert (await _balls(s, gid)).user_id != first  # отказавшемуся — нет
 
 
 async def test_after_duty_nobody_left(fake, monkeypatch):  # noqa: F811
