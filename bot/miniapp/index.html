@@ -99,6 +99,17 @@
   .banner { margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: var(--maybe-soft); font-size: 14px; }
   .banner.info { background: var(--accent-soft); }
   .banner.ok { background: var(--yes-soft); }
+  .game-tabs { position: sticky; top: 0; z-index: 5; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px;
+    margin: 0 0 12px; padding: 6px 0; background: var(--bg); }
+  .game-tabs button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; min-width: 0;
+    border-radius: 14px; background: var(--card); border: 2px solid transparent; text-align: left; color: inherit; font: inherit; }
+  .game-tabs button.on { border-color: var(--accent); background: var(--accent-soft); }
+  .game-tabs button.need { box-shadow: inset 0 0 0 2px var(--maybe); }
+  .game-tabs button.need.on { box-shadow: none; }
+  .game-tabs .t { font-weight: 700; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .game-tabs .d { font-size: 13px; opacity: .7; white-space: nowrap; }
+  .game-tabs .m { font-size: 13px; font-weight: 600; min-height: 16px; }
+  .game-tabs button.need .m { color: var(--maybe); }
   .rsvp { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
   .rsvp button { min-height: 58px; border-radius: 14px; background: var(--soft); display: flex;
     flex-direction: column; align-items: center; justify-content: center; font-size: 14px; font-weight: 600;
@@ -559,6 +570,24 @@ function gamesTab() {
     waiting.map((g) => h("button", { class: "row", style: "width:100%;margin-top:8px;text-align:left", onclick: () => {
       const el = document.getElementById("game-" + g.id); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); } },
       h("span", { class: "grow" }, `${g.kind_title} · ${g.date_label}, ${g.time}`), h("span", { class: "muted" }, "ответить ›")))) : null;
+  // Тренировка и игра на одной неделе — вкладки сверху, чтобы не листать и не пропустить второй опрос.
+  const current = d.games.filter((g) => !g.past);
+  if (current.length > 1) {
+    if (!current.some((g) => g.id === S.gameTab)) S.gameTab = (waiting[0] || current[0]).id;
+    const shown = current.find((g) => g.id === S.gameTab);
+    const mark = (g) => staff || g.status === "cancelled" ? "" : g.my_rsvp ? RSVP[g.my_rsvp][0] : (g.deadline_passed ? "" : "❗");
+    const tabs = h("div", { class: "game-tabs" }, current.map((g) =>
+      h("button", { class: (g.id === S.gameTab ? "on" : "") + (mark(g) === "❗" ? " need" : ""),
+        onclick: () => { if (S.gameTab === g.id) return; haptic(); S.gameTab = g.id; render(); } },
+        h("span", { class: "t" }, g.kind_title.split(" против")[0]),
+        h("span", { class: "d" }, `${g.date_label.split(",")[0]} · ${g.time}`),
+        h("span", { class: "m" }, mark(g) === "❗" ? "❗ ответь" : mark(g) ? `${mark(g)} ${RSVP[g.my_rsvp][1]}` : ""))));
+    const hint = waiting.length ? h("div", { class: "small", style: "margin:-4px 2px 10px;color:var(--maybe);font-weight:600" },
+      waiting.length === current.length ? `❗ Ответь на ${waiting.length === 2 ? "оба опроса" : "все опросы"} — переключай вкладки сверху`
+        : "❗ Есть опрос без ответа — нажми вкладку с ❗") : null;
+    return h("div", {}, head, webBanner(), saveBanner(), plannedSection(), tabs, hint, gameCard(shown),
+      d.games.filter((g) => g.past).map(gameCard), archiveSection());
+  }
   return h("div", {}, head, webBanner(), saveBanner(), waitBanner, plannedSection(), d.games.map(gameCard), archiveSection());
 }
 
