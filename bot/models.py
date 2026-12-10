@@ -217,6 +217,8 @@ class GameParticipant(Base):
     # Игрок заранее нажал «Опаздываю»: примерно на сколько минут и почему (видят админы).
     late_notice_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     late_notice_reason: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    # Обычно с машиной, но на эту игру приехал без неё (подтвердил админ) — мячи ему не назначаются.
+    no_car: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
     user: Mapped[User] = relationship(lazy="joined")

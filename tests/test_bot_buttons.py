@@ -1,5 +1,7 @@
 """Кнопки в боте — как в приложении: «⏰ Опаздываю», «🧮 Почему так», админу «⏰ Отметить опоздание»."""
 
+import pytest
+
 from datetime import timedelta
 
 from sqlalchemy import select
@@ -242,3 +244,58 @@ async def test_after_duty_buttons(h: Harness):
     await h.click(new_tg, f"ac:{b.id}:y")
     async with h.sm() as s:
         assert (await s.get(Assignment, b.id)).confirmed is True
+
+
+@pytest.mark.real_phases
+async def test_balls_no_car_today(h: Harness):
+    """«🚗 Сегодня без машины» → админ подтверждает → мячи сняты без минуса, этому игроку больше не дают."""
+    from bot.models import Assignment, AssignmentStatus, Duty, Penalty
+    from bot.scheduler import tick
+
+    await h.register(ADMIN, "Даниял", car=True)
+    await h.register(2, "Рустам", car=True)
+    await h.register(3, "Нурик", car=True)
+    gid = await _game_with(h, ADMIN, 2, 3)
+    await _move_game(h, gid, timedelta(hours=4))
+    async with h.sm() as s:
+        await tick(h.bot, s)
+        (await s.get(Game, gid)).starts_at = config.now() - timedelta(minutes=61)
+        await s.commit()
+    async with h.sm() as s:
+        await tick(h.bot, s)
+        await s.commit()
+
+    async def balls():
+        async with h.sm() as s:
+            return await s.scalar(select(Assignment).join(Duty).where(
+                Assignment.game_id == gid, Duty.code == "balls", Assignment.status == AssignmentStatus.ACTIVE))
+
+    a = await balls()
+    async with h.sm() as s:
+        holder_tg = (await s.get(User, a.user_id)).telegram_id
+    ask = next(m for m in h.fake.sent(holder_tg) if "Забираешь?" in (m.text or ""))
+    assert f"ac:{a.id}:c" in [b.callback_data for b in buttons(ask.reply_markup)]
+
+    h.fake.reset()
+    await h.click(holder_tg, f"ac:{a.id}:c")
+    assert (await balls()).id == a.id  # пока не подтвердили — на нём
+    req = next(m for m in h.fake.sent(ADMIN) if "без машины" in (m.text or ""))
+    assert f"anc:{a.id}:n" in [b.callback_data for b in buttons(req.reply_markup)]
+
+    # «Машина есть» — остаются на нём, спрашиваем заново уже без кнопки «без машины»
+    h.fake.reset()
+    await h.click(ADMIN, f"anc:{a.id}:n")
+    assert (await balls()).id == a.id
+    again = next(m for m in h.fake.sent(holder_tg) if "Забираешь?" in (m.text or ""))
+    assert f"ac:{a.id}:c" not in [b.callback_data for b in buttons(again.reply_markup)]
+
+    # подтвердили «без машины» → сняты, админу «Кому отдать?» без него, минуса нет
+    h.fake.reset()
+    await h.click(ADMIN, f"anc:{a.id}:y")
+    assert await balls() is None
+    edit = h.fake.edits(ADMIN)[-1]
+    assert "Кому отдать?" in edit.text
+    assert all(not b.callback_data.endswith(f":{a.user_id}") for b in buttons(edit.reply_markup))
+    async with h.sm() as s:
+        assert (await s.get(GameParticipant, (gid, a.user_id))).no_car is True
+        assert not (await s.scalars(select(Penalty).where(Penalty.user_id == a.user_id))).all()

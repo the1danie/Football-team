@@ -517,10 +517,13 @@ async def build_candidates(
     unannounced = set((await session.scalars(
         select(GameParticipant.user_id).where(GameParticipant.game_id == game.id, GameParticipant.came_unannounced.is_(True))
     )).all())
+    no_car = set((await session.scalars(  # сегодня без машины (подтвердил админ)
+        select(GameParticipant.user_id).where(GameParticipant.game_id == game.id, GameParticipant.no_car.is_(True))
+    )).all())
     return [
         Candidate(
             user_id=u.id,
-            has_car=u.has_car,
+            has_car=u.has_car and u.id not in no_car,
             duty_counts=per_user.get(u.id, {}),
             total=sum(per_user.get(u.id, {}).values()),
             busy_last_game=u.id in busy_last,
