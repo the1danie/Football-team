@@ -41,6 +41,10 @@ class Holder:
         return not self.coming and not self.self_arranged
 
 
+def cap(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
 def is_gear(duty: Duty) -> bool:
     return duty.code in GEAR_CODES or "следующ" in (duty.action or "")
 
@@ -172,15 +176,33 @@ def reminder_at(game: Game):
     return min(morning, game.starts_at - timedelta(hours=3))
 
 
-async def remind(bot: Bot, session: AsyncSession, game: Game) -> None:
-    """День игры: тому, у кого вещи, — «не забудь»; если не идёт и не передал — ещё раз «передай»."""
-    game.gear_reminded = True
+def eve_reminder_at(game: Game):
+    """Вечером накануне (по умолчанию в 20:00)."""
+    from bot.config import config  # noqa: PLC0415
+
+    return (game.starts_at - timedelta(days=1)).replace(hour=config.gear_evening_hour, minute=0, second=0, microsecond=0)
+
+
+async def remind(bot: Bot, session: AsyncSession, game: Game, eve: bool = False) -> None:
+    """Накануне вечером (eve) и в день игры: тому, у кого вещи, — «не забудь возьми»;
+    если не идёт и не передал — ещё раз «передай»; накануне не ответил на опрос — «отметься»."""
+    from bot.models import Rsvp  # noqa: PLC0415
+
+    if eve:
+        game.gear_eve_reminded = True
+    else:
+        game.gear_reminded = True
+    when = "Завтра" if eve else "Сегодня"
     for h in await holders(session, game):
         header = texts.game_header(game)
+        what = f"{h.duty.emoji} {h.what}"
         if h.coming:
-            await notifier.send_dm(bot, h.user, f"🎒 <b>{header}</b>\nНе забудь {h.duty.emoji} {h.what} — они у тебя"
+            await notifier.send_dm(bot, h.user, f"🎒 <b>{when}: {header}</b>\nНе забудь взять {what} — они у тебя"
                                                + (f" (передал {texts.h(h.handed_from.name)})" if h.handed_from else "") + " 🙏")
-        elif h.needs_handover:
+        elif h.needs_handover and (eve is False or await svc.get_rsvp(session, game.id, h.user.id) == Rsvp.NO):
             users = await coming_players(session, game, h.user.id)
-            await notifier.send_dm(bot, h.user, f"⏰ Игра сегодня, а {h.duty.emoji} {h.what} всё ещё у тебя.\n" + ask_text(game, h),
+            await notifier.send_dm(bot, h.user, f"⏰ {when} игра, а {what} всё ещё у тебя.\n" + ask_text(game, h),
                                    picker(game, h.duty, users))
+        elif eve and h.needs_handover:  # ещё не ответил / «Не знаю»
+            await notifier.send_dm(bot, h.user, f"🎒 <b>{when}: {header}</b>\n{cap(what)} у тебя. Придёшь — возьми их. "
+                                               "Не придёшь — отметь «Не буду» и передай заранее тому, кто будет.")

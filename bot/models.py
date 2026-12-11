@@ -142,6 +142,7 @@ class Game(Base):
     rsvp_nudge_sent: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     # 🎒 В день игры утром — «не забудь мячи/манишки» тому, у кого они.
     gear_reminded: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    gear_eve_reminded: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")  # 🎒 вечером накануне
     penalties_applied: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     # Сбор закрыт: «Не знаю» и молчащие переведены в «Не буду».
     auto_declined: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")

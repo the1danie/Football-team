@@ -124,12 +124,15 @@ async def _close_and_distribute(bot: Bot, session: AsyncSession, game: Game, now
     if now >= game.starts_at:
         return
 
-    # 🎒 Утром в день игры — «не забудь мячи / манишки» тому, у кого они.
+    # 🎒 Вечером накануне и утром в день игры — «не забудь мячи / манишки» тому, у кого они.
     if not game.gear_reminded:
         from bot import gear  # noqa: PLC0415
 
         if now >= gear.reminder_at(game):
+            game.gear_eve_reminded = True  # утро уже наступило — вечернее не нужно
             await gear.remind(bot, session, game)
+        elif not game.gear_eve_reminded and now >= gear.eve_reminder_at(game):
+            await gear.remind(bot, session, game, eve=True)
 
     # Напоминание молчащим (даже если админ уже распределил вручную — срок сбора тот же).
     nudge_at = rsvp_reminder_at(game)

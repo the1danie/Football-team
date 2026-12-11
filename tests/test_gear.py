@@ -143,4 +143,34 @@ async def test_game_day_reminder_not_coming_asks_again(team):  # noqa: F811
         await s.commit()
     fake.reset()
     await _tick()
-    assert any("Игра сегодня" in (m.text or "") and "Кому передашь" in m.text for m in fake.sent(2))
+    assert any("Сегодня игра" in (m.text or "") and "Кому передашь" in m.text for m in fake.sent(2))
+
+
+async def test_evening_before_and_morning_reminders(team, monkeypatch):  # noqa: F811
+    """Накануне вечером — «Завтра: не забудь взять», утром — «Сегодня: …». Каждое — один раз."""
+    fake = team  # noqa: F811
+    monkeypatch.setattr(config, "gear_evening_hour", 0)  # «вечер накануне» уже наступил, во сколько бы ни шёл тест
+    timur = tg_user(2, "Тимур")
+    tid = await _member(timur)
+    gid, _ = await _setup(tid)
+
+    def msgs(word):
+        return [m.text for m in fake.sent(2) if word in (m.text or "")]
+
+    async with webhook._sessionmaker() as s:  # игра завтра вечером
+        (await s.get(Game, gid)).starts_at = (config.now() + timedelta(days=1)).replace(hour=21, minute=0, second=0, microsecond=0)
+        await s.commit()
+    fake.reset()
+    await _tick()  # ещё не ответил на опрос — «придёшь — возьми, не придёшь — «Не буду» и передай»
+    assert msgs("Завтра") and "Не буду" in msgs("Завтра")[0]
+    fake.reset()
+    await _tick()  # второй раз не напоминает
+    assert not msgs("Завтра")
+
+    await api(timur, "rsvp", game_id=gid, status="yes")
+    async with webhook._sessionmaker() as s:  # утро дня игры
+        (await s.get(Game, gid)).starts_at = config.now() + timedelta(hours=2)
+        await s.commit()
+    fake.reset()
+    await _tick()
+    assert msgs("Сегодня") and "Не забудь взять" in msgs("Сегодня")[0]
